@@ -1,0 +1,6 @@
+{
+  "model_name": "Qwen/Qwen3-0.6B",
+  "n_steps": 300,
+  "eval_samples": 500,
+  "seeds": [62]
+}

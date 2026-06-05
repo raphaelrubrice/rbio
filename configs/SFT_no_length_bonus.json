@@ -1,0 +1,8 @@
+{
+  "model_name": "Qwen/Qwen3-4B",
+  "n_steps": 300,
+  "eval_samples": 500,
+  "use_sft": 1,
+  "length_w": 0.0,
+  "seeds": [62, 97, 123, 21, 7]
+}

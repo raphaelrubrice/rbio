@@ -8,7 +8,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from trl import GRPOConfig
 
 
@@ -126,21 +127,57 @@ def set_random_seeds(seed: int = 42):
     print(f"Random seeds set to {seed} for reproducibility")
 
 
-def setup_model_and_tokenizer(model_name: str):
+def setup_model_and_tokenizer(model_name: str, full_fine_tuning: bool = True):
     """Load and prepare the model and tokenizer for DeepSpeed ZeRO training"""
     print(f"Loading model: {model_name}")
+    print(f"Fine-tuning mode: {'FULL' if full_fine_tuning else 'QLoRA'}")
 
     tokenizer = AutoTokenizer.from_pretrained(model_name)
+    tokenizer.padding_side = "left"
 
     # Flash Attention 2 requires Ampere (CC >= 8.0); fall back to sdpa on V100/Pascal
     _cc = torch.cuda.get_device_capability() if torch.cuda.is_available() else (0, 0)
     _attn_impl = "flash_attention_2" if _cc[0] >= 8 else "sdpa"
     print(f"GPU compute capability: {_cc}  →  attn_implementation={_attn_impl!r}")
-    model = AutoModelForCausalLM.from_pretrained(
-        model_name,
-        torch_dtype="auto",
-        attn_implementation=_attn_impl,
-    )
+
+    if full_fine_tuning:
+        model = AutoModelForCausalLM.from_pretrained(
+            model_name,
+            torch_dtype="auto",
+            attn_implementation=_attn_impl,
+        )
+    else:
+        bnb_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_quant_type="nf4",
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            model_name,
+            torch_dtype="auto",
+            attn_implementation=_attn_impl,
+            quantization_config=bnb_config,
+        )
+
+    model.config.use_cache = False  # Required: prevents Flash Attn 2 right-padding error in GRPO
+
+    if not full_fine_tuning:
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=False)
+
+        # https://unsloth.ai/docs/get-started/fine-tuning-llms-guide/lora-hyperparameters-guide
+        lora_config = LoraConfig(
+            r=64,
+            lora_alpha=128,
+            lora_dropout=0.01,
+            bias="none",
+            target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                        "gate_proj", "up_proj", "down_proj"],
+            task_type="CAUSAL_LM",
+            use_dora=False,
+        )
+        model = get_peft_model(model, lora_config)
+        model.print_trainable_parameters()
 
     print(f"Model loaded successfully")
     print(f"Model dtype: {next(model.parameters()).dtype}")
@@ -154,7 +191,9 @@ def setup_model_and_tokenizer(model_name: str):
 
 def create_training_config(output_dir: str, batch_size: int, num_generations: int,
                           max_steps: int, save_every: int, seed: int = 42,
-                          warmup_steps: int = 50) -> GRPOConfig:
+                          warmup_steps: int = 50,
+                          max_completion_length: int = 512,
+                          save_ckpt: bool = True) -> GRPOConfig:
     """Create GRPO training configuration compatible with DeepSpeed ZeRO stage 3"""
     config = GRPOConfig(
         seed=seed,
@@ -164,23 +203,20 @@ def create_training_config(output_dir: str, batch_size: int, num_generations: in
         per_device_train_batch_size=batch_size,
         num_generations=num_generations,
         run_name=f"rbio_training_{max_steps}_steps",
+        save_strategy="steps" if save_ckpt else "no",
         save_steps=save_every,
         max_steps=max_steps,
         learning_rate=1e-5,
         warmup_steps=warmup_steps,
         gradient_accumulation_steps=1,
-        gradient_checkpointing=False,
         fp16=False,
         bf16=True,
         use_liger_kernel=True,
         dataloader_pin_memory=True,
         dataloader_num_workers=0,
-        max_completion_length=200,
+        max_completion_length=max_completion_length,
         report_to=[],
-        use_vllm=True,
-        vllm_gpu_memory_utilization=0.35,
-        vllm_max_model_len=2048,
-        vllm_enable_prefix_caching=True,
+        use_vllm=False,
     )
 
     return config

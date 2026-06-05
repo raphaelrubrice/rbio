@@ -1,5 +1,20 @@
+import math
 import re
 from typing import Optional
+
+from parsing import parse_binary
+
+
+_REWARD_TOKENIZER = None
+
+
+def set_reward_tokenizer(tokenizer) -> None:
+    """Register the tokenizer used by length-aware reward helpers.
+
+    Called once per run from rbio_dual.py after setup_model_and_tokenizer.
+    """
+    global _REWARD_TOKENIZER
+    _REWARD_TOKENIZER = tokenizer
 
 
 def all_tags_properly_closed(text: str) -> int:
@@ -28,26 +43,6 @@ def starts_with_think(text: str) -> int:
     """Check if text starts with think tag"""
     return 1 if text.strip().startswith("<think>") else 0
 
-def extract_binary_answer(completion: str) -> Optional[bool]:
-    """Extract binary yes/no answer from completion text"""
-    # Look for answer tags first
-    answer_match = re.search(r"<answer>(.*?)</answer>", completion, re.DOTALL | re.IGNORECASE)
-    if answer_match:
-        answer_text = answer_match.group(1).strip().lower()
-        if "yes" in answer_text:
-            return True
-        elif "no" in answer_text:
-            return False
-    
-    # Fallback: look for yes/no in the entire text
-    completion_lower = completion.lower()
-    if "yes" in completion_lower and "no" not in completion_lower:
-        return True
-    elif "no" in completion_lower and "yes" not in completion_lower:
-        return False
-    
-    return None
-
 def extract_dual_answer(text: str, gene_m: str) -> float:
     """Tiered dual reward mirroring the primal extract_binary_answer fallback logic."""
     gene_m = gene_m.upper()
@@ -69,6 +64,74 @@ def extract_think(completion: str) -> str:
     think_matches = re.findall(r"<think>(.*?)</think>", completion, re.DOTALL | re.IGNORECASE)
     return " ".join(think_matches)
 
+def extract_partial_think(completion: str) -> str:
+    """Extract content from think tags, including unclosed ones.
+
+    Captures from <think> up to whichever comes first: </think>, <answer>, or end
+    of string. The previous pattern r"<think>(.*?)" used a non-greedy capture with
+    no terminator, so it always matched the empty string and reported 0 tokens for
+    any unclosed <think> (e.g. a generation truncated at the token cap mid-think),
+    zeroing the length bonus.
+    """
+    think_matches = re.findall(
+        r"<think>(.*?)(?:</think>|<answer>|$)", completion, re.DOTALL | re.IGNORECASE
+    )
+    return " ".join(think_matches)
+
+def count_tokens_in_think(text: str) -> int:
+    """Return the token count inside <think>...</think> blocks.
+
+    Uses the tokenizer registered via set_reward_tokenizer() when available;
+    falls back to word count otherwise. Returns 0 when no closed think block
+    exists.
+    """
+    think = extract_think(text)
+    if not think:
+        think = extract_partial_think(text)
+    
+    if not think:
+        return 0
+    
+    if _REWARD_TOKENIZER is None:
+        return len(re.findall(r"\b\w+\b", think))
+    return len(_REWARD_TOKENIZER.encode(think, add_special_tokens=False))
+
+
+def length_bonus_from_think(text: str, target_tokens: int,
+                            k_short: float = 1.0, k_long: float = 2.0) -> float:
+    """Skewed-bell length bonus on <think> content (returns value in [0, 1]).
+
+    Peaks at `target_tokens` and falls off in both directions, more sharply
+    above target than below. The previous shape (exp(-n/target)) was
+    monotonically decreasing, which rewarded ever-shorter thinks and drove
+    mode-collapse to ~30-token outputs.
+
+    The correctness gate is still applied by the caller (the reward function),
+    by multiplying this bonus with the answer-reward term.
+
+    Shape (with defaults k_short=1.0, k_long=2.0):
+      - 0.0 when no <think> block exists (n=0).
+      - exp(-k_short * (target - n) / target) when n <= target, slow decay.
+      - exp(-k_long  * (n - target) / target) when n >  target, sharp decay.
+      Peak = 1.0 at n=target.
+    """
+    n = count_tokens_in_think(text)
+    if n == 0:
+        return 0.0
+    target = max(target_tokens, 1)
+    if n <= target:
+        return math.exp(-k_short * (target - n) / target)
+    return math.exp(-k_long * (n - target) / target)
+
+def length_bonus_func(answer_reward: float, text: str, target_tokens: int,
+                    mode: str, k_short: float = 1.0, k_long: float = 2.0) -> float:
+    if mode == "decoupled":
+        return length_bonus_from_think(text, target_tokens, k_short, k_long)
+    elif mode == "coupled":
+        return answer_reward * length_bonus_from_think(text, target_tokens, k_short, k_long)
+    else:
+        raise ValueError(f"Invalid mode: {mode}. Choose 'decoupled' or 'coupled'.")
+    
 def gene_in_think(text: str, gene_m: str) -> float:
     """Check if gene appears in think reasoning, case-insensitive with unclosed-tag fallback."""
     gene_m_upper = gene_m.upper()
@@ -147,8 +210,8 @@ def has_limited_thinks(text: str, max_thinks: int = 3) -> int:
     return 1 if think_count <= max_thinks else 0
 
 
-def reward_answer_against_label(completion: str, classes: str, class_confidence: str) -> float:
-    answer = extract_binary_answer(completion)
+def reward_answer_against_label(answer: Optional[bool], classes: str, class_confidence: str) -> float:
+    """Map an already-extracted yes/no answer to its class confidence."""
     if answer is None:
         return 0.0
     answer = "yes" if answer else "no"

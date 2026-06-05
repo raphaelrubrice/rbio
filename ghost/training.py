@@ -223,6 +223,8 @@ def make_rollout_fn(model, tokenizer, prompt_to_dual):
         n_gen = trainer.args.num_generations
 
         # First generation
+        # Reset padding_side — GRPOTrainer sets it to "right" during training steps
+        tokenizer.padding_side = "left"
         enc = tokenizer(
             prompts, return_tensors="pt", padding=True, truncation=True
         ).to(model.device)
@@ -237,6 +239,8 @@ def make_rollout_fn(model, tokenizer, prompt_to_dual):
                 num_return_sequences=n_gen,
                 return_dict_in_generate=True,
                 output_scores=True,
+                eos_token_id=model.generation_config.eos_token_id,
+                pad_token_id=model.generation_config.pad_token_id,
             )
 
         prompt_len     = enc["input_ids"].shape[1]

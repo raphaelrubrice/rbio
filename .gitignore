@@ -1,12 +1,44 @@
-# Byte-compiled / optimized / DLL files
+# ---------------------------------------------------------------------------
+# Secrets / local-only config (treated like credentials, never pushed)
+# ---------------------------------------------------------------------------
+*credentials*
+.aws/
+# real cluster paths; env.local.sh.example IS tracked
+env.local.sh
+# local-only old rbio_dual versions (kept off the repo)
+ghost/local/
+
+# ---------------------------------------------------------------------------
+# Data, model weights, results (large / machine-specific, kept local)
+# ---------------------------------------------------------------------------
+data/
+sft_traces/
+predictions/
+model_weights/
+results*/
+exp_length_test/
+diag_smoke/
+diagnosis_results_test/
+old_results/
+
+# PerturbQA bundled KG / gene-summary data (large; fetch with download_data.py)
+PerturbQA/kg/
+PerturbQA/gene_summary/
+
+# Weight / checkpoint / pickle blobs anywhere
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.pkl
+
+# ---------------------------------------------------------------------------
+# Python build / cache
+# ---------------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
-
-# C extensions
 *.so
-
-# Distribution / packaging
 .Python
 build/
 develop-eggs/
@@ -25,15 +57,7 @@ wheels/
 *.egg
 MANIFEST
 
-# PyInstaller
-*.manifest
-*.spec
-
-# Installer logs
-pip-log.txt
-pip-delete-this-directory.txt
-
-# Unit test / coverage reports
+# Test / coverage
 htmlcov/
 .tox/
 .nox/
@@ -46,44 +70,6 @@ coverage.xml
 .hypothesis/
 .pytest_cache/
 
-# Translations
-*.mo
-*.pot
-
-# Django stuff:
-*.log
-local_settings.py
-db.sqlite3
-
-# Flask stuff:
-instance/
-.webassets-cache
-
-# Scrapy stuff:
-.scrapy
-
-# Sphinx documentation
-docs/_build/
-
-# PyBuilder
-target/
-
-# Jupyter Notebook
-.ipynb_checkpoints
-
-# IPython
-profile_default/
-ipython_config.py
-
-# pyenv
-.python-version
-
-# celery beat schedule file
-celerybeat-schedule
-
-# SageMath parsed files
-*.sage.py
-
 # Environments
 .env
 .venv
@@ -93,51 +79,24 @@ ENV/
 env.bak/
 venv.bak/
 
-# Spyder project settings
-.spyderproject
-.spyproject
-
-# Rope project settings
-.ropeproject
-
-# mkdocs documentation
-/site
-
-# mypy
+# Type checkers
 .mypy_cache/
 .dmypy.json
 dmypy.json
-
-# Pyre type checker
 .pyre/
 
-# Model weights and checkpoints
-model_weights/
-*.pth
-*.bin
-*.safetensors
+# Notebooks
+.ipynb_checkpoints
 
-# Results and predictions
-predictions/
-results/
-data/
-*.csv
-*.json
-*.txt
-
-# AWS credentials
-.aws/
-
-# IDE files
+# ---------------------------------------------------------------------------
+# Editor / OS
+# ---------------------------------------------------------------------------
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# OS files
 .DS_Store
 Thumbs.db
 
-# Checkpoints
-*.pt
-*.pkl
+# Thoughts / scratch
+.insights/

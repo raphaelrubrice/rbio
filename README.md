@@ -53,6 +53,54 @@ The model arguments are:
 The training scripts demonstrate a minimal example of RBIO training with soft verification. This implementation uses soft verification against a simplified biological perturbation model based on a multi-layer perceptron (MLP).
 For detailed instructions on running the training pipeline, see the README.md file in the `training/` subdirectory.
 
+## Repository layout (rbio_dual fork)
+
+This fork develops the dual primal/dual GRPO pipeline. The entrypoint is
+[`rbio_dual.py`](rbio_dual.py); reusable logic lives in the `training/` package.
+
+```
+rbio_dual.py          # main train+eval entrypoint (config, rewards, orchestration)
+generate_sft_traces.py# Claude teacher-trace generation for the SFT warm-start
+inference.py
+training/             # source package
+  prompts.py            shared system/think prompts
+  data.py               dataset loading + primal MLP-labeled generator
+  generation.py         batched generation, held-out eval, Phase-A bridge (GenConfig)
+  dual_utils.py         KG/dual prompts, dual dataset generator, dual eval, Phase-B
+  rewards.py utils.py sft.py parsing.py
+  genepert*.py mlp_train_test.py   # offline MLP-pipeline utilities
+analysis/             # plotting + cross-seed aggregation (consume results JSON)
+scripts/              # SLURM jobs (slurm_*.sh) + launch wrappers (submit_*.sh)
+configs/              # run-config JSON files
+ghost/                # frozen reference: original_training.py, training.py
+data/  sft_traces/  results*/   # local only (gitignored)
+```
+
+## Local setup (cluster paths & credentials)
+
+Cluster-specific absolute paths are treated like credentials and kept out of git.
+Before running anything on the cluster, create the two local (gitignored) files:
+
+```
+# 1. cluster paths used by scripts/*.sh (container image + in-container paths)
+cp env.local.sh.example env.local.sh   # then edit with your real paths
+
+# 2. Anthropic API key for generate_sft_traces.py (first line = the key)
+echo "sk-ant-..." > credentials.txt
+```
+
+The scripts in `scripts/` resolve the repo root from their own location
+(`$BASH_SOURCE`) and `source env.local.sh`, so there are no hardcoded repo paths.
+Launch them from anywhere, e.g.:
+
+```
+sbatch scripts/slurm_rbio_dual.sh --log <results_dir>
+scripts/submit_seed_sweep.sh --config configs/4B_long_3seed.json --parent <results_dir>
+```
+
+Data, model weights, results, and `PerturbQA/kg|gene_summary` are not tracked;
+fetch the PerturbQA data with `PerturbQA/download_data.py`.
+
 ## Code of Conduct
 
 This project adheres to the Contributor Covenant [code of conduct](https://github.com/chanzuckerberg/.github/blob/master/CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code. Please report unacceptable behavior to [opensource@chanzuckerberg.com](mailto:opensource@chanzuckerberg.com).

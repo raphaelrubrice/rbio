@@ -305,7 +305,7 @@ def plot_mse_corr_comparison(results_comparison, dataset_name, axis_a_lift = 0.0
     # Move data labels below the bars and rotate vertically for MSE bars
     for i, bar in enumerate(mse_bars):
         ax[0].text(bar.get_x() + bar.get_width() / 2,axis_a_lift, 
-                   f"{mse_means[i]:.3f}\n±{mse_stds[i]:.3f}", ha='center', fontsize=10, color='black', alpha=0.8, rotation=90)
+                   f"{mse_means[i]:.3f}\n$\\pm${mse_stds[i]:.3f}", ha='center', fontsize=10, color='black', alpha=0.8, rotation=90)
 
     # Bar plot for Correlation
     corr_bars = ax[1].bar(x, corr_means, yerr=corr_stds, width=bar_width, color=colors, align='center', alpha=0.9, 
@@ -316,7 +316,7 @@ def plot_mse_corr_comparison(results_comparison, dataset_name, axis_a_lift = 0.0
     # Move data labels below the bars and rotate vertically for Correlation bars
     for i, bar in enumerate(corr_bars):
         ax[1].text(bar.get_x() + bar.get_width() / 2, axis_b_lift, 
-                   f"{corr_means[i]:.3f}\n±{corr_stds[i]:.3f}", ha='center', fontsize=10, color='black', alpha=0.8, rotation=90)
+                   f"{corr_means[i]:.3f}\n$\\pm${corr_stds[i]:.3f}", ha='center', fontsize=10, color='black', alpha=0.8, rotation=90)
 
     # Remove x-axis labels and use a shared legend instead
     ax[0].set_xticks([])
